@@ -172,7 +172,7 @@ Base interne ──(allowlist)──► publication_outbox ──(worker)──�
 
 - Le site public ne se connecte **jamais** à la base interne.
 - Le worker construit un payload explicite (liste blanche de champs), jamais un `SELECT *`.
-- Tests automatisés : aucun champ interne (`price_cents` d'achat, `notes_internal`, `partner_id`, documents) ne doit apparaître dans `pub.*`.
+- Tests automatisés : aucun champ interne (`price_minor` d'achat, `notes_internal`, `partner_id`, documents) ne doit apparaître dans `pub.*`.
 - Signature HMAC des envois + clé d'idempotence.
 - File d'attente persistante : une coupure Internet ne perd rien.
 
@@ -198,17 +198,40 @@ Base interne ──(allowlist)──► publication_outbox ──(worker)──�
 
 | Métrique | Cible |
 |---|---|
-| Utilisateurs simultanés | 10 |
-| Œuvres | 10 000 |
-| Documents / médias | 100 000 |
+| Utilisateurs simultanés | à mesurer (Q-003) |
+| Œuvres | **non présumé** — à établir par l'inventaire initial (Q-003) |
+| Documents / médias | **non présumé** — dérivé du volume réel d'œuvres |
 | Latence API p95 (LAN) | < 300 ms |
 | Affichage d'une liste de 50 œuvres | < 1 s |
 | Génération d'un catalogue de 60 pages | < 60 s |
 | Disponibilité | 99 % sur les heures d'ouverture |
 
-**Matériel recommandé** : mini-PC 6 cœurs, 16 Go RAM, SSD NVMe 1 To, disque USB 4 To, onduleur. Alternative : NAS + machine virtuelle.
+**Aucun volume n'est inventé.** Le dimensionnement matériel et les tests de charge seront calibrés après l'inventaire initial réel (Q-003). Les cibles de latence restent des objectifs d'ingénierie, indépendants du volume.
 
-## 12. Exploitation
+**Matériel de départ (à ajuster après mesure)** : mini-PC 6 cœurs, 16 Go RAM, SSD NVMe 1 To, disque USB de sauvegarde, onduleur. Alternative : NAS + machine virtuelle.
+
+## 12. Politique de migrations
+
+- Le schéma de référence est `db/schema.sql` ; l'application utilise des **migrations versionnées** (Drizzle) générées à partir de ce schéma, jamais de modification manuelle en production.
+- Chaque migration est :
+  1. **testée sur une copie anonymisée** de la base avant application ;
+  2. **appliquée en transaction** quand PostgreSQL le permet ;
+  3. **précédée d'une sauvegarde** (`pg_dump` vérifié) ;
+  4. **réversible ou accompagnée d'un plan de retour arrière** documenté.
+- Les migrations destructrices (suppression de colonne, changement de type) sont interdites en une étape : on procède par ajout, double écriture, bascule, puis nettoyage.
+- La procédure complète de recette (migrations, contraintes, permissions, sauvegardes, tests de sécurité) est décrite dans `docs/07-recette-phase1.md`.
+- Le schéma doit être revalidé sur **PostgreSQL 16 natif** avant le sprint S1 : la validation actuelle repose sur PGlite (PostgreSQL 18 WASM), où `citext` est remplacé par `text`.
+
+## 13. Protection des données personnelles
+
+- Le cadre applicable est celui de la **Côte d'Ivoire** (loi n° 2013-450 relative à la protection des données à caractère personnel, autorité ARTCI) — **à confirmer avec un conseil juridique** avant toute publication externe.
+- Données concernées : clients, invités, artistes, utilisateurs internes, livre d'or.
+- Principes retenus : minimisation, finalité explicite, durée de conservation définie, droit d'accès et de rectification, journalisation des accès sensibles.
+- Le livre d'or pseudonymise l'adresse IP (`ip_hash`) et modère avant publication.
+- Aucun transfert de données personnelles vers le site public sans base légale et consentement documentés.
+- Les exports de production sont anonymisés avant tout usage en `dev` ou `staging`.
+
+## 14. Exploitation
 
 | Opération | Procédure |
 |---|---|
@@ -221,7 +244,7 @@ Base interne ──(allowlist)──► publication_outbox ──(worker)──�
 | Disque | alerte à 80 %, purge des variantes, archivage des médias |
 | Incident | runbook : constat → isolement → restauration → rapport |
 
-## 13. Environnements
+## 15. Environnements
 
 | Environnement | Usage | Données |
 |---|---|---|
@@ -231,7 +254,7 @@ Base interne ──(allowlist)──► publication_outbox ──(worker)──�
 
 Aucune donnée réelle dans `dev`. Les exports de production sont anonymisés (noms, e-mails, téléphones).
 
-## 14. Décisions techniques reportées
+## 16. Décisions techniques reportées
 
 | Sujet | Échéance |
 |---|---|

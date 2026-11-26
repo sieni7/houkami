@@ -19,14 +19,14 @@ Livraison **par blocs verticaux** : chaque phase produit une fonctionnalité com
 
 **Livrables**
 - Corpus `docs/` (vision, CDC, modèle, workflows, rôles, architecture, plan).
-- Schéma SQL de référence.
-- ADR fondateurs.
+- Schéma SQL de référence validé.
+- ADR fondateurs (dont ADR 0005 sur la devise XOF).
 - Réponses aux questions bloquantes Q-001 à Q-004.
 
 **Critères de sortie**
 - Revue métier effectuée par la direction.
 - Revue technique effectuée.
-- Décisions D-001 à D-006 confirmées.
+- Décisions D-001 à D-005 confirmées ; D-006 reclassée en hypothèse.
 - Aucune question bloquante ouverte pour la Phase 1.
 
 ## 3. Phase 1 — Socle de gestion
@@ -41,12 +41,28 @@ Livraison **par blocs verticaux** : chaque phase produit une fonctionnalité com
 | S4 | Mouvements, localisation dérivée, constats, prêts | Prêt sortant + retour avec constats |
 | S5 | Tableau de bord, exports, PDF fiches, durcissement, recette | Parcours complet de bout en bout |
 
+**Tests obligatoires en Phase 1**
+
+| Domaine | Test | Critère |
+|---|---|---|
+| Migrations | Application sur base vierge puis sur copie de production | Aucune erreur, schéma identique à `db/schema.sql` |
+| Migrations | Retour arrière / plan de repli documenté | Procédure exécutée sur environnement isolé |
+| Contraintes | Jeu de tests SQL (unicité, montants, append-only, double vente/installation) | 100 % des invariants de `docs/02` §5 passent |
+| Permissions | Test d'autorisation par route et par rôle | Aucune route non protégée ; 403 attendu pour chaque rôle insuffisant |
+| Permissions | Admin sans accès financier (prix, commissions, rapports) | Refus vérifié par test automatisé |
+| Sauvegardes | `pg_dump` + `restic`, restauration sur environnement isolé | RPO 24 h / RTO 4 h respectés, restauration testée |
+| Sécurité | Injection SQL, XSS, CSRF, upload malveillant, traversée de chemin | Aucune vulnérabilité critique ouverte |
+| Sécurité | Test d'accès VLAN visiteurs → API/base | Aucun accès possible |
+| Audit | Modification/suppression d'un mouvement ou d'un avoir | Rejet par trigger vérifié |
+| PostgreSQL natif | Revalidation du schéma sur PostgreSQL 16 | `citext` et extensions disponibles, 0 erreur |
+
 **Critères de recette**
 - CU-01, CU-02, CU-07 passent.
 - 100 % des routes protégées par permission et testées.
 - Journal des mouvements non modifiable (test d'intégrité).
 - Sauvegarde et restauration exécutées sur un jeu réel.
 - Temps de saisie d'une œuvre < 3 min.
+- La procédure `docs/07-recette-phase1.md` est exécutée et signée.
 
 ## 4. Phase 2 — Expositions et commercial
 
@@ -55,15 +71,16 @@ Livraison **par blocs verticaux** : chaque phase produit une fonctionnalité com
 | S6 | Expositions, sélection d'œuvres, artistes invités | Créer une exposition collective avec 15 œuvres |
 | S7 | Installations permanentes, rotations, « œuvres du mois » | Vue des œuvres exposées ce mois-ci |
 | S8 | Catalogues PDF, listes de prix, affiches, dossier de production | Générer un catalogue de 40 pages |
-| S9 | Réservations, ventes, factures, paiements, commissions | Vente avec acompte et facture |
+| S9 | Réservations, ventes, factures, paiements, commissions, avoirs | Vente avec acompte et facture, puis avoir |
 | S10 | Clients, demandes, invités/RSVP, bilans, recette | Bilan d'exposition complet |
 
 **Critères de recette**
-- CU-03 passe.
+- CU-03, CU-08 et CU-09 passent.
 - Aucune double vente possible (test de concurrence).
-- Numérotation de factures sans trou.
+- Numérotation de factures et d'avoirs sans trou.
+- Fiscalité désactivée par défaut ; aucune règle fiscale codée en dur.
+- Un utilisateur non commercial ne voit aucun prix ni commission.
 - Catalogue généré conforme à la maquette validée.
-- Un utilisateur non commercial ne voit aucun prix.
 
 ## 5. Phase 3 — Expérience visiteurs
 
@@ -124,7 +141,10 @@ Une fonctionnalité est terminée lorsque :
 | Sauvegarde jamais testée | Perte définitive | Faible mais critique | Test mensuel obligatoire, rapport signé |
 | Dépendance à une seule personne | Projet orphelin | Moyenne | Documentation, code lisible, accès partagés |
 | Fuite de données internes | Réputation, litiges | Faible | Frontière de publication, tests d'allowlist, revue |
-| Fiscalité / devise mal définies | Factures inexactes | Moyenne | Trancher Q-001 et Q-002 avant S9 |
+| **Identité légale non confirmée (Q-002)** | Factures non conformes | Élevée | Bloquer l'émission de factures tant que les champs légaux sont vides |
+| **Régime fiscal non confirmé (Q-011)** | Factures inexactes | Moyenne | Fiscalité désactivée par défaut ; validation comptable avant activation |
+| **Cadre de protection des données à confirmer (Q-012)** | Non-conformité ARTCI | Moyenne | Revue juridique avant publication externe |
+| Validation PostgreSQL natif non faite | Écarts PGlite/PostgreSQL 16 | Moyenne | Revalider le schéma avant S1 |
 
 ## 10. Indicateurs de pilotage
 
@@ -140,7 +160,9 @@ Une fonctionnalité est terminée lorsque :
 ## 11. Prochaines actions immédiates
 
 1. **Revue du corpus** par la direction (vision, CDC, rôles).
-2. **Répondre à Q-001 à Q-004** (devise/fiscalité, identité légale, volume, données à importer).
-3. **Choisir la licence** (Q-006) avant toute publication du dépôt.
-4. **Valider les ADR** fondateurs.
-5. **Initialiser le monorepo** et démarrer le sprint S1.
+2. **Répondre à Q-002** (identité légale) et **Q-003** (volume/inventaire) — bloquantes pour la facturation et le dimensionnement.
+3. **Confirmer Q-011** (régime fiscal) et **Q-012** (protection des données) avec un conseil juridique/comptable.
+4. **Décision sur la licence (Q-006)** : dépôt actuellement sans licence, donc tous droits réservés ; documenter toute évolution.
+5. **Revalider le schéma sur PostgreSQL 16 natif** avant S1.
+6. **Valider les ADR** fondateurs, dont ADR 0005 (devise XOF).
+7. **Initialiser le monorepo** et démarrer le sprint S1 uniquement après les points ci-dessus.

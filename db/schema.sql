@@ -24,7 +24,7 @@ CREATE TYPE location_type        AS ENUM ('room', 'reserve', 'workshop', 'extern
 CREATE TYPE commercial_status    AS ENUM ('not_for_sale', 'available', 'reserved', 'sold', 'withdrawn');
 CREATE TYPE condition_state      AS ENUM ('good', 'fair', 'poor', 'critical', 'unknown');
 CREATE TYPE publication_status   AS ENUM ('internal', 'publishable', 'public', 'unpublished');
-CREATE TYPE document_kind        AS ENUM ('certificate', 'invoice', 'contract', 'condition_report', 'press', 'photo', 'catalogue', 'other');
+CREATE TYPE document_kind        AS ENUM ('certificate', 'invoice', 'credit_note', 'contract', 'condition_report', 'press', 'photo', 'catalogue', 'other');
 CREATE TYPE document_visibility  AS ENUM ('internal', 'public');
 CREATE TYPE movement_type        AS ENUM (
   'entry', 'loan_out', 'loan_return', 'transfer', 'workshop_out', 'workshop_return',
@@ -33,7 +33,7 @@ CREATE TYPE movement_type        AS ENUM (
 );
 CREATE TYPE exhibition_type      AS ENUM ('solo', 'collective', 'thematic', 'retrospective', 'touring');
 CREATE TYPE exhibition_status    AS ENUM ('draft', 'planned', 'running', 'closed', 'archived');
-CREATE TYPE exhibition_artwork_status AS ENUM ('selected', 'delivered', 'installed', 'removed', 'returned');
+CREATE TYPE exhibition_artwork_status AS ENUM ('selected', 'delivered', 'returned');
 CREATE TYPE partner_kind         AS ENUM ('individual', 'organization');
 CREATE TYPE inquiry_status       AS ENUM ('new', 'contacted', 'closed');
 CREATE TYPE inquiry_source       AS ENUM ('portal', 'qr', 'manual');
@@ -42,6 +42,7 @@ CREATE TYPE sale_status          AS ENUM ('draft', 'confirmed', 'cancelled');
 CREATE TYPE invoice_status       AS ENUM ('draft', 'issued', 'partially_paid', 'paid', 'void');
 CREATE TYPE payment_method       AS ENUM ('cash', 'bank_transfer', 'card', 'mobile_money', 'cheque', 'other');
 CREATE TYPE commission_status    AS ENUM ('due', 'paid');
+CREATE TYPE commission_basis     AS ENUM ('net', 'gross');
 CREATE TYPE loan_direction       AS ENUM ('out', 'in');
 CREATE TYPE loan_status          AS ENUM ('planned', 'active', 'returned', 'overdue', 'cancelled');
 CREATE TYPE event_type           AS ENUM ('opening', 'talk', 'workshop', 'visit');
@@ -162,6 +163,8 @@ CREATE TABLE artists (
   social_links          jsonb NOT NULL DEFAULT '{}'::jsonb,
   representation_status representation_status NOT NULL DEFAULT 'guest',
   status                record_status NOT NULL DEFAULT 'active',
+  publication_status    publication_status NOT NULL DEFAULT 'internal',
+  published_at          timestamptz,
   created_at            timestamptz NOT NULL DEFAULT now(),
   updated_at            timestamptz NOT NULL DEFAULT now(),
   CHECK (death_year IS NULL OR birth_year IS NULL OR death_year >= birth_year)
@@ -184,7 +187,7 @@ CREATE INDEX artist_cv_artist_idx ON artist_cv_entries (artist_id, year DESC);
 -- ---------------------------------------------------------------------
 CREATE TABLE artworks (
   id                    text PRIMARY KEY,
-  inventory_number      text NOT NULL UNIQUE CHECK (inventory_number ~ '^HG-[0-9]{4}-[0-9]{4}$'),
+  inventory_number      text NOT NULL UNIQUE CHECK (inventory_number ~ '^[A-Z]{2,4}-[0-9]{4}-[0-9]{4}$'),
   slug                  text NOT NULL UNIQUE CHECK (slug ~ '^[a-z0-9]+(-[a-z0-9]+)*$'),
   title                 text NOT NULL,
   artist_id             text REFERENCES artists(id) ON DELETE RESTRICT,
@@ -197,11 +200,11 @@ CREATE TABLE artworks (
   category              text,
   description_internal  text,
   description_public    text,
-  price_cents           bigint CHECK (price_cents IS NULL OR price_cents >= 0),
-  currency              char(3) NOT NULL DEFAULT 'ZMW',
+  price_minor           bigint CHECK (price_minor IS NULL OR price_minor >= 0),
+  currency              char(3) NOT NULL DEFAULT 'XOF',
   price_visible_public  boolean NOT NULL DEFAULT false,
   commercial_status     commercial_status NOT NULL DEFAULT 'not_for_sale',
-  insured_value_cents   bigint CHECK (insured_value_cents IS NULL OR insured_value_cents >= 0),
+  insured_value_minor   bigint CHECK (insured_value_minor IS NULL OR insured_value_minor >= 0),
   condition_state       condition_state NOT NULL DEFAULT 'unknown',
   current_location_id   text REFERENCES locations(id) ON DELETE RESTRICT,
   publication_status    publication_status NOT NULL DEFAULT 'internal',
@@ -264,7 +267,7 @@ CREATE INDEX artwork_media_artwork_idx ON artwork_media (artwork_id, sort_order)
 CREATE TABLE price_history (
   id           text PRIMARY KEY,
   artwork_id   text NOT NULL REFERENCES artworks(id) ON DELETE CASCADE,
-  price_cents  bigint NOT NULL CHECK (price_cents >= 0),
+  price_minor  bigint NOT NULL CHECK (price_minor >= 0),
   currency     char(3) NOT NULL,
   reason       text,
   effective_at timestamptz NOT NULL DEFAULT now(),
@@ -279,6 +282,23 @@ CREATE TABLE slug_redirects (
   created_at  timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (entity_type, old_slug)
 );
+
+-- Conditions de commission par artiste ou par contrat.
+-- Le taux appliqué est figé dans la vente au moment de sa confirmation.
+CREATE TABLE commission_agreements (
+  id                   text PRIMARY KEY,
+  artist_id            text NOT NULL REFERENCES artists(id) ON DELETE RESTRICT,
+  rate                 numeric(5,4) NOT NULL CHECK (rate BETWEEN 0 AND 1),
+  basis                commission_basis NOT NULL DEFAULT 'net',
+  valid_from           date NOT NULL,
+  valid_to             date,
+  contract_document_id text REFERENCES documents(id) ON DELETE SET NULL,
+  notes                text,
+  created_at           timestamptz NOT NULL DEFAULT now(),
+  CHECK (valid_to IS NULL OR valid_to >= valid_from)
+);
+CREATE INDEX commission_agreements_artist_idx
+  ON commission_agreements (artist_id, valid_from DESC);
 
 -- ---------------------------------------------------------------------
 -- Mouvements et conservation
@@ -347,7 +367,7 @@ CREATE TABLE loans (
   expected_return_at    timestamptz NOT NULL,
   returned_at           timestamptz,
   status                loan_status NOT NULL DEFAULT 'planned',
-  insurance_value_cents bigint CHECK (insurance_value_cents IS NULL OR insurance_value_cents >= 0),
+  insurance_value_minor bigint CHECK (insurance_value_minor IS NULL OR insurance_value_minor >= 0),
   transport_notes       text,
   created_at            timestamptz NOT NULL DEFAULT now(),
   CHECK (expected_return_at >= starts_at)
@@ -394,8 +414,8 @@ CREATE TABLE exhibition_artists (
 CREATE TABLE exhibition_artworks (
   exhibition_id        text NOT NULL REFERENCES exhibitions(id) ON DELETE CASCADE,
   artwork_id           text NOT NULL REFERENCES artworks(id) ON DELETE RESTRICT,
-  price_override_cents bigint CHECK (price_override_cents IS NULL OR price_override_cents >= 0),
-  insurance_value_cents bigint CHECK (insurance_value_cents IS NULL OR insurance_value_cents >= 0),
+  price_override_minor bigint CHECK (price_override_minor IS NULL OR price_override_minor >= 0),
+  insurance_value_minor bigint CHECK (insurance_value_minor IS NULL OR insurance_value_minor >= 0),
   status               exhibition_artwork_status NOT NULL DEFAULT 'selected',
   position_note        text,
   PRIMARY KEY (exhibition_id, artwork_id)
@@ -425,6 +445,9 @@ CREATE TABLE events (
   ends_at       timestamptz,
   location_id   text REFERENCES locations(id) ON DELETE SET NULL,
   capacity      integer CHECK (capacity IS NULL OR capacity >= 0),
+  publication_status publication_status NOT NULL DEFAULT 'internal',
+  published_at  timestamptz,
+  updated_at    timestamptz NOT NULL DEFAULT now(),
   CHECK (ends_at IS NULL OR ends_at >= starts_at)
 );
 CREATE INDEX events_start_idx ON events (starts_at);
@@ -454,7 +477,7 @@ CREATE TABLE reservations (
   status       reservation_status NOT NULL DEFAULT 'pending',
   reserved_at  timestamptz NOT NULL DEFAULT now(),
   expires_at   timestamptz,
-  deposit_cents bigint CHECK (deposit_cents IS NULL OR deposit_cents >= 0),
+  deposit_minor bigint CHECK (deposit_minor IS NULL OR deposit_minor >= 0),
   notes        text,
   created_by   text REFERENCES users(id),
   CHECK (expires_at IS NULL OR expires_at >= reserved_at)
@@ -471,10 +494,12 @@ CREATE TABLE sales (
   exhibition_id   text REFERENCES exhibitions(id) ON DELETE SET NULL,
   status          sale_status NOT NULL DEFAULT 'draft',
   sold_at         timestamptz NOT NULL DEFAULT now(),
-  price_cents     bigint NOT NULL CHECK (price_cents >= 0),
-  discount_cents  bigint NOT NULL DEFAULT 0 CHECK (discount_cents >= 0),
+  price_minor     bigint NOT NULL CHECK (price_minor >= 0),
+  discount_minor  bigint NOT NULL DEFAULT 0 CHECK (discount_minor >= 0),
+  net_minor       bigint GENERATED ALWAYS AS (price_minor - discount_minor) STORED,
   commission_rate numeric(5,4) NOT NULL DEFAULT 0 CHECK (commission_rate BETWEEN 0 AND 1),
-  commission_cents bigint NOT NULL DEFAULT 0 CHECK (commission_cents >= 0),
+  commission_minor bigint NOT NULL DEFAULT 0 CHECK (commission_minor >= 0),
+  commission_agreement_id text REFERENCES commission_agreements(id) ON DELETE SET NULL,
   currency        char(3) NOT NULL,
   notes           text,
   version         integer NOT NULL DEFAULT 1 CHECK (version >= 1),
@@ -482,7 +507,8 @@ CREATE TABLE sales (
   validated_by    text REFERENCES users(id),
   created_at      timestamptz NOT NULL DEFAULT now(),
   updated_at      timestamptz NOT NULL DEFAULT now(),
-  CHECK (discount_cents <= price_cents)
+  CHECK (discount_minor <= price_minor),
+  CHECK (commission_minor <= net_minor)
 );
 CREATE UNIQUE INDEX sales_one_active_idx
   ON sales (artwork_id)
@@ -491,17 +517,22 @@ CREATE INDEX sales_partner_idx ON sales (partner_id, sold_at DESC);
 
 CREATE TABLE invoices (
   id              text PRIMARY KEY,
-  number          text NOT NULL UNIQUE CHECK (number ~ '^FA-[0-9]{4}-[0-9]{4}$'),
+  number          text NOT NULL UNIQUE CHECK (number ~ '^[A-Z]{2,4}-[0-9]{4}-[0-9]{4}$'),
   sale_id         text NOT NULL UNIQUE REFERENCES sales(id) ON DELETE RESTRICT,
   partner_id      text NOT NULL REFERENCES partners(id) ON DELETE RESTRICT,
   status          invoice_status NOT NULL DEFAULT 'draft',
   issued_at       timestamptz,
   due_at          timestamptz,
   currency        char(3) NOT NULL,
-  total_cents     bigint NOT NULL CHECK (total_cents >= 0),
+  subtotal_minor  bigint NOT NULL DEFAULT 0 CHECK (subtotal_minor >= 0),
+  tax_rate        numeric(5,4) NOT NULL DEFAULT 0 CHECK (tax_rate BETWEEN 0 AND 1),
+  tax_minor       bigint NOT NULL DEFAULT 0 CHECK (tax_minor >= 0),
+  tax_label       text,
+  total_minor     bigint NOT NULL DEFAULT 0 CHECK (total_minor >= 0),
   legal_mentions  text,
   pdf_document_id text REFERENCES documents(id) ON DELETE SET NULL,
-  created_at      timestamptz NOT NULL DEFAULT now()
+  created_at      timestamptz NOT NULL DEFAULT now(),
+  CHECK (total_minor = subtotal_minor + tax_minor)
 );
 CREATE INDEX invoices_partner_idx ON invoices (partner_id, issued_at DESC);
 
@@ -510,16 +541,30 @@ CREATE TABLE invoice_lines (
   invoice_id       text NOT NULL REFERENCES invoices(id) ON DELETE CASCADE,
   label            text NOT NULL,
   quantity         integer NOT NULL DEFAULT 1 CHECK (quantity > 0),
-  unit_price_cents bigint NOT NULL CHECK (unit_price_cents >= 0),
-  total_cents      bigint NOT NULL CHECK (total_cents >= 0),
+  unit_price_minor bigint NOT NULL CHECK (unit_price_minor >= 0),
+  total_minor      bigint NOT NULL CHECK (total_minor = quantity * unit_price_minor),
   sort_order       integer NOT NULL DEFAULT 0
 );
 CREATE INDEX invoice_lines_invoice_idx ON invoice_lines (invoice_id, sort_order);
 
+-- Avoir : document append-only, émis pour corriger une facture.
+CREATE TABLE credit_notes (
+  id              text PRIMARY KEY,
+  number          text NOT NULL UNIQUE CHECK (number ~ '^[A-Z]{2,4}-[0-9]{4}-[0-9]{4}$'),
+  invoice_id      text NOT NULL REFERENCES invoices(id) ON DELETE RESTRICT,
+  issued_at       timestamptz NOT NULL DEFAULT now(),
+  amount_minor    bigint NOT NULL CHECK (amount_minor > 0),
+  currency        char(3) NOT NULL,
+  reason          text NOT NULL,
+  pdf_document_id text REFERENCES documents(id) ON DELETE SET NULL,
+  created_at      timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX credit_notes_invoice_idx ON credit_notes (invoice_id, issued_at DESC);
+
 CREATE TABLE payments (
   id           text PRIMARY KEY,
   invoice_id   text NOT NULL REFERENCES invoices(id) ON DELETE RESTRICT,
-  amount_cents bigint NOT NULL CHECK (amount_cents > 0),
+  amount_minor bigint NOT NULL CHECK (amount_minor > 0),
   currency     char(3) NOT NULL,
   method       payment_method NOT NULL,
   paid_at      timestamptz NOT NULL,
@@ -534,9 +579,11 @@ CREATE TABLE commission_entries (
   sale_id      text NOT NULL REFERENCES sales(id) ON DELETE RESTRICT,
   artist_id    text NOT NULL REFERENCES artists(id) ON DELETE RESTRICT,
   rate         numeric(5,4) NOT NULL CHECK (rate BETWEEN 0 AND 1),
-  amount_cents bigint NOT NULL CHECK (amount_cents >= 0),
+  base_minor   bigint NOT NULL CHECK (base_minor >= 0),
+  amount_minor bigint NOT NULL CHECK (amount_minor >= 0),
   status       commission_status NOT NULL DEFAULT 'due',
-  paid_at      timestamptz
+  paid_at      timestamptz,
+  CHECK (amount_minor <= base_minor)
 );
 CREATE INDEX commission_artist_idx ON commission_entries (artist_id, status);
 
@@ -545,6 +592,7 @@ CREATE INDEX commission_artist_idx ON commission_entries (artist_id, status);
 -- ---------------------------------------------------------------------
 CREATE TABLE guests (
   id           text PRIMARY KEY,
+  partner_id   text REFERENCES partners(id) ON DELETE SET NULL,
   display_name text NOT NULL,
   email        text,
   phone        text,
@@ -692,7 +740,12 @@ BEGIN
     IF NEW.number      IS DISTINCT FROM OLD.number
        OR NEW.sale_id  IS DISTINCT FROM OLD.sale_id
        OR NEW.partner_id IS DISTINCT FROM OLD.partner_id
-       OR NEW.total_cents IS DISTINCT FROM OLD.total_cents
+       OR NEW.subtotal_minor IS DISTINCT FROM OLD.subtotal_minor
+       OR NEW.tax_rate IS DISTINCT FROM OLD.tax_rate
+       OR NEW.tax_minor IS DISTINCT FROM OLD.tax_minor
+       OR NEW.total_minor IS DISTINCT FROM OLD.total_minor
+       OR NEW.legal_mentions IS DISTINCT FROM OLD.legal_mentions
+       OR NEW.due_at IS DISTINCT FROM OLD.due_at
        OR NEW.issued_at IS DISTINCT FROM OLD.issued_at THEN
       RAISE EXCEPTION 'Facture % émise : modification interdite', OLD.number;
     END IF;
@@ -755,7 +808,7 @@ $$;
 DO $$
 DECLARE t text;
 BEGIN
-  FOREACH t IN ARRAY ARRAY['users', 'locations', 'artists', 'artworks', 'partners', 'exhibitions', 'sales', 'settings']
+  FOREACH t IN ARRAY ARRAY['users', 'locations', 'artists', 'artworks', 'partners', 'exhibitions', 'events', 'sales', 'settings']
   LOOP
     EXECUTE format(
       'CREATE TRIGGER %I_set_updated_at BEFORE UPDATE ON %I FOR EACH ROW EXECUTE FUNCTION set_updated_at()',
@@ -780,6 +833,14 @@ CREATE TRIGGER audit_log_no_update_delete
 
 CREATE TRIGGER audit_log_no_truncate
   BEFORE TRUNCATE ON audit_log
+  FOR EACH STATEMENT EXECUTE FUNCTION forbid_mutation();
+
+CREATE TRIGGER credit_notes_no_update_delete
+  BEFORE UPDATE OR DELETE ON credit_notes
+  FOR EACH ROW EXECUTE FUNCTION forbid_mutation();
+
+CREATE TRIGGER credit_notes_no_truncate
+  BEFORE TRUNCATE ON credit_notes
   FOR EACH STATEMENT EXECUTE FUNCTION forbid_mutation();
 
 -- Triggers : dérivations et garde-fous
@@ -814,11 +875,20 @@ ON CONFLICT (code) DO NOTHING;
 
 INSERT INTO settings (key, value) VALUES
   ('gallery.name',            '"Houkami Guyzagn"'),
+  ('gallery.country',         '"CI"'),
+  ('gallery.legal_name',      '""'),
+  ('gallery.tax_id',          '""'),
   ('gallery.address',         '""'),
   ('gallery.legal_mentions',  '""'),
-  ('currency.default',        '"ZMW"'),
-  ('timezone',                '"Africa/Lusaka"'),
+  ('currency.default',        '"XOF"'),
+  ('currency.exponent',       '0'),
+  ('timezone',                '"Africa/Abidjan"'),
+  ('tax.enabled',             'false'),
+  ('tax.rate',                '0'),
+  ('tax.label',               '""'),
   ('inventory.prefix',        '"HG"'),
+  ('invoice.prefix',          '"FA"'),
+  ('credit_note.prefix',      '"AV"'),
   ('publication.enabled',     'false'),
   ('publication.dual_control','false'),
   ('sales.discount_threshold','0')

@@ -2,7 +2,7 @@
 
 ## 1. Contexte
 
-**Houkami Guyzagn** est un espace culturel qui produit des expositions, accompagne des artistes et commercialise des œuvres. Aujourd'hui, la gestion repose sur des fichiers dispersés (tableurs, dossiers, messageries) : l'information sur une œuvre est reconstituée à chaque fois, les prix et disponibilités divergent, et l'historique des prêts, ventes et présentations se perd.
+**Houkami Guyzagn** est un espace culturel **situé en Côte d'Ivoire** qui produit des expositions, accompagne des artistes et commercialise des œuvres. Aujourd'hui, la gestion repose sur des fichiers dispersés (tableurs, dossiers, messageries) : l'information sur une œuvre est reconstituée à chaque fois, les prix et disponibilités divergent, et l'historique des prêts, ventes et présentations se perd.
 
 Le projet **HOUKAMI** consiste à doter la galerie d'un **système d'information unique**, local d'abord, qui couvre trois dimensions :
 

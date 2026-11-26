@@ -32,11 +32,11 @@ Ce document décrit les exigences **fonctionnelles** du système HOUKAMI. Il ser
 | F-ADM-02 | Attribuer plusieurs rôles à un utilisateur | M |
 | F-ADM-03 | Gérer les salles, réserves, ateliers et lieux externes | M |
 | F-ADM-04 | Paramétrer les catégories, techniques et statuts | M |
-| F-ADM-05 | Paramétrer la devise, les mentions légales et la numérotation | M |
+| F-ADM-05 | Paramétrer la devise (XOF par défaut) et la numérotation ; la fiscalité (désactivée par défaut) et les mentions légales (en attente de confirmation) sont validées par la direction | M |
 | F-ADM-06 | Consulter l'état des sauvegardes et lancer une sauvegarde manuelle | M |
 | F-ADM-07 | Restaurer une sauvegarde (procédure guidée, réservée à l'administrateur) | M |
 | F-ADM-08 | Consulter le journal d'audit avec filtres (utilisateur, entité, date) | M |
-| F-ADM-09 | Gérer les séquences de numérotation (inventaire, factures) | M |
+| F-ADM-09 | Gérer les séquences de numérotation (inventaire, factures, avoirs) | M |
 | F-ADM-10 | Exporter l'inventaire complet (CSV + PDF) | S |
 
 ## 4. HOUKAMI STUDIO — Artistes
@@ -58,11 +58,11 @@ Ce document décrit les exigences **fonctionnelles** du système HOUKAMI. Il ser
 
 | Réf. | Exigence | Priorité |
 |---|---|---|
-| F-ART-01 | Créer une œuvre avec numéro d'inventaire automatique (`HG-AAAA-NNNN`) | M |
+| F-ART-01 | Créer une œuvre avec numéro d'inventaire automatique (préfixe `HG` par défaut, format `XX-AAAA-NNNN`) | M |
 | F-ART-02 | Renseigner titre, artiste, année, technique, support, dimensions, signature, édition | M |
 | F-ART-03 | Rattacher plusieurs photographies (vue générale, détail, signature, encadrement) avec ordre et légende | M |
 | F-ART-04 | Description interne et texte de présentation publique distincts | M |
-| F-ART-05 | Prix de vente, devise, statut commercial, valeur assurée | M |
+| F-ART-05 | Prix de vente (XOF par défaut), devise, statut commercial, valeur assurée | M |
 | F-ART-06 | Localisation physique précise (site → salle → cimaise/emplacement) | M |
 | F-ART-07 | État de conservation courant et constats d'état | M |
 | F-ART-08 | Documents rattachés : certificat, facture, contrat, assurance | M |
@@ -132,14 +132,17 @@ Ce document décrit les exigences **fonctionnelles** du système HOUKAMI. Il ser
 | F-COM-01 | Enregistrer une demande d'information (œuvre, client, message, statut) | M |
 | F-COM-02 | Créer une réservation avec durée, acompte éventuel et date d'expiration | M |
 | F-COM-03 | Une œuvre réservée ne peut pas être vendue à un autre client | M |
-| F-COM-04 | Enregistrer une vente : œuvre, client, prix, remise, commission, date | M |
+| F-COM-04 | Enregistrer une vente : œuvre, client, prix, remise, taux de commission issu d'un accord, date | M |
 | F-COM-05 | Générer une facture numérotée séquentiellement, non modifiable après émission | M |
 | F-COM-06 | Enregistrer les paiements (espèces, virement, carte, mobile money, chèque) | M |
 | F-COM-07 | Calculer le solde d'une facture et son statut | M |
-| F-COM-08 | Suivre la commission due à l'artiste | S |
+| F-COM-08 | Suivre la commission due à l'artiste selon l'accord applicable (taux, base net/brut, période) | M |
 | F-COM-09 | Interdire la vente d'une œuvre déjà vendue ou retirée | M |
 | F-COM-10 | Tracer l'historique des prix d'une œuvre | S |
 | F-COM-11 | Annuler une vente avec motif et écritures compensatoires | M |
+| F-COM-12 | Gérer les accords de commission par artiste ou par contrat (taux, base net/brut, période, document) | M |
+| F-COM-13 | Émettre un avoir numéroté pour corriger une facture, sans modifier la facture d'origine | M |
+| F-COM-14 | Configurer la fiscalité (activation, taux, libellé) sans règle présumée | M |
 
 ## 11. HOUKAMI EXPO — Clients et invités
 
@@ -199,13 +202,16 @@ Ce document décrit les exigences **fonctionnelles** du système HOUKAMI. Il ser
 | RG-06 | Une œuvre ne peut être installée qu'à un seul emplacement à la fois. |
 | RG-07 | Une œuvre vendue ne peut plus être réservée ni revendue ; elle sort de l'inventaire disponible. |
 | RG-08 | Une facture émise est immuable ; une correction passe par un avoir. |
-| RG-09 | Les montants sont stockés en unités entières (centimes), jamais en flottants. |
-| RG-10 | Les dates sont stockées en UTC et affichées en heure locale de la galerie. |
+| RG-09 | Les montants sont stockés en unités minimales de la devise (XOF : francs, exposant 0), jamais en flottants. |
+| RG-10 | Les dates sont stockées en UTC et affichées en heure locale de la galerie (`Africa/Abidjan`). |
 | RG-11 | Une donnée interne n'est jamais accessible sans authentification. |
 | RG-12 | La publication externe exige un statut `publiable` **et** une validation humaine. |
 | RG-13 | Les documents internes (contrats, factures) ne sont jamais publics. |
 | RG-14 | Les messages du livre d'or sont invisibles jusqu'à approbation. |
 | RG-15 | Toute action sensible (vente, remise, suppression logique, publication) est auditée. |
+| RG-16 | Aucune règle fiscale ni mention légale n'est présumée : les paramètres restent vides ou désactivés jusqu'à validation. |
+| RG-17 | Les commissions sont paramétrées par accord (artiste ou contrat) et figées dans la vente au moment de sa confirmation. |
+| RG-18 | Un avoir corrige une facture sans modifier la facture d'origine. |
 
 ## 16. Critères de recette (extraits)
 
@@ -233,12 +239,14 @@ Et la localisation redevient celle de la galerie
 
 ### CU-03 — Vente et facture
 ```gherkin
-Étant donné une œuvre disponible au prix de 500 000
-Quand le commercial enregistre une vente avec un acompte de 200 000
-Alors une facture numérotée est émise pour le solde
+Étant donné une œuvre disponible au prix de 500 000 XOF
+Quand le commercial enregistre une vente avec un acompte de 200 000 XOF
+Alors une facture numérotée est émise pour le prix net de 500 000 XOF
+Et l'acompte est enregistré comme paiement
+Et la facture passe au statut « partiellement payée »
+Et le solde restant (300 000 XOF) est calculé automatiquement
 Et l'œuvre passe au statut « vendue »
 Et la réservation éventuelle est clôturée
-Et le solde restant est calculé automatiquement
 ```
 
 ### CU-04 — Publication contrôlée
@@ -276,6 +284,24 @@ Et la fiche affiche la nouvelle exposition courante
 Quand l'administrateur restaure cette sauvegarde sur un environnement de test
 Alors les données et les médias sont cohérents
 Et le journal d'audit confirme la restauration
+```
+
+### CU-08 — Commission paramétrée
+```gherkin
+Étant donné un accord de commission de 40 % sur le net pour un artiste
+Quand une vente de 500 000 XOF avec une remise de 50 000 XOF est confirmée
+Alors le net est de 450 000 XOF
+Et la commission est de 180 000 XOF
+Et le taux et l'accord sont figés dans la vente
+```
+
+### CU-09 — Avoir
+```gherkin
+Étant donné une facture émise
+Quand la direction émet un avoir
+Alors un document AV-AAAA-NNNN est créé
+Et la facture d'origine reste inchangée
+Et l'avoir est append-only
 ```
 
 ## 17. Traçabilité phases / exigences

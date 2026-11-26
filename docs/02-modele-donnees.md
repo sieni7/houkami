@@ -5,15 +5,25 @@
 | Sujet | Règle |
 |---|---|
 | Clés primaires | `id` de type `text`, **ULID** généré côté application (triable, opaque, sans fuite de volume) |
-| Identifiants lisibles | Numéro d'inventaire `HG-AAAA-NNNN`, numéro de facture `FA-AAAA-NNNN` |
+| Identifiants lisibles | Numéro d'inventaire `HG-AAAA-NNNN`, facture `FA-AAAA-NNNN`, avoir `AV-AAAA-NNNN` |
 | Slugs publics | `text` unique, stable, en minuscules sans accents ; redirections conservées |
-| Dates | `timestamptz` en UTC ; affichage `Africa/Lusaka` (UTC+2) |
-| Montants | `bigint` en unités mineures + code devise `char(3)` ; jamais de `float` |
+| Dates | `timestamptz` en UTC ; affichage `Africa/Abidjan` (UTC+0) |
+| Montants | `bigint` en **unités minimales de la devise** + code `char(3)` ; jamais de `float` |
+| Devise | `XOF` par défaut, **exposant 0** (1 XOF = 1 unité, pas de centime) ; paramètre `currency.exponent` |
+| Nommage monétaire | Suffixe `_minor` (ex. `price_minor`) pour éviter toute ambiguïté avec les « centimes » |
 | Suppression | Logique uniquement (`status`, `withdrawn_at`, `deleted_at`) |
 | Audit | Colonnes `created_at`, `created_by`, `updated_at`, `updated_by` sur les entités modifiables |
-| Journal | `artwork_movements` et `audit_log` **append-only** (trigger de protection) |
+| Journal | `artwork_movements`, `audit_log` et `credit_notes` **append-only** (trigger de protection) |
 | Concurrence | Colonne `version integer` + verrouillage optimiste sur `artworks`, `exhibitions`, `sales` |
 | Texte | `text` (pas de `varchar(n)` arbitraire), contraintes métier explicites |
+
+### 1.1 Devise et fiscalité
+
+- La devise par défaut est **XOF** (franc CFA), sans subdivision : `currency.exponent = 0`.
+- Un montant `100 000` en base signifie **100 000 XOF**, jamais 1 000,00 XOF.
+- La fiscalité n'est **pas présumée** : `tax.enabled = false`, `tax.rate = 0`, `tax.label = ""` par défaut.
+- Les factures portent `subtotal_minor`, `tax_rate`, `tax_minor`, `tax_label` et `total_minor` ; le taux est figé à l'émission.
+- Aucune règle fiscale ivoirienne n'est codée en dur : le régime applicable reste à confirmer (Q-011).
 
 ## 2. Vue d'ensemble
 
@@ -25,6 +35,7 @@ erDiagram
 
     ARTISTS ||--o{ ARTWORKS : cree
     ARTISTS ||--o{ EXHIBITION_ARTISTS : participe
+    ARTISTS ||--o{ COMMISSION_AGREEMENTS : negocie
     ARTWORKS ||--o{ ARTWORK_MEDIA : illustre
     ARTWORKS ||--o{ ARTWORK_MOVEMENTS : historise
     ARTWORKS ||--o{ CONDITION_REPORTS : constate
@@ -41,6 +52,7 @@ erDiagram
     EXHIBITIONS ||--o{ GUESTBOOK_ENTRIES : recoit
     EVENTS ||--o{ INVITATIONS : convoque
     GUESTS ||--o{ INVITATIONS : repond
+    GUESTS }o--o| PARTNERS : lie
 
     PARTNERS ||--o{ INQUIRIES : demande
     PARTNERS ||--o{ RESERVATIONS : reserve
@@ -53,8 +65,10 @@ erDiagram
     ARTWORKS ||--o{ LOANS : prete
 
     SALES ||--|| INVOICES : genere
+    COMMISSION_AGREEMENTS ||--o{ SALES : applique
     INVOICES ||--o{ INVOICE_LINES : detaille
     INVOICES ||--o{ PAYMENTS : regle
+    INVOICES ||--o{ CREDIT_NOTES : corrige
     ARTWORKS ||--o{ GUESTBOOK_ENTRIES : cite
 ```
 
@@ -88,7 +102,7 @@ erDiagram
 | `action` | text | ex. `artwork.update`, `sale.confirm` |
 | `entity_type` | text | ex. `artwork` |
 | `entity_id` | text | |
-| `before` / `after` | jsonb | diff minimal |
+| `before_data` / `after_data` | jsonb | diff minimal |
 | `ip` / `user_agent` | text | |
 | `created_at` | timestamptz | |
 
@@ -125,6 +139,8 @@ erDiagram
 | `social_links` | jsonb | |
 | `representation_status` | enum | `represented`, `guest`, `former` |
 | `status` | enum | `active`, `archived` |
+| `publication_status` | enum | `internal`, `publishable`, `public`, `unpublished` |
+| `published_at` | timestamptz | |
 
 **`artist_cv_entries`** — `artist_id`, `kind` (`education`, `residency`, `award`, `exhibition`), `year`, `title`, `institution`, `location`, `sort_order`.
 
@@ -148,11 +164,11 @@ erDiagram
 | `category` | text | peinture, sculpture, photographie… |
 | `description_internal` | text | jamais public |
 | `description_public` | text | |
-| `price_cents` | bigint | ≥ 0 |
-| `currency` | char(3) | |
+| `price_minor` | bigint | ≥ 0, en unités minimales |
+| `currency` | char(3) | `XOF` par défaut |
 | `price_visible_public` | boolean | autorise l'affichage du prix |
 | `commercial_status` | enum | `not_for_sale`, `available`, `reserved`, `sold`, `withdrawn` |
-| `insured_value_cents` | bigint | |
+| `insured_value_minor` | bigint | |
 | `condition_state` | enum | `good`, `fair`, `poor`, `critical`, `unknown` |
 | `current_location_id` | text FK | **dérivé**, maintenu par trigger/service |
 | `publication_status` | enum | `internal`, `publishable`, `public`, `unpublished` |
@@ -162,7 +178,7 @@ erDiagram
 
 **`artwork_media`** — `artwork_id`, `document_id`, `role` (`general`, `detail`, `signature`, `frame`, `condition`), `caption`, `sort_order`, `is_public`.
 
-**`price_history`** — `artwork_id`, `price_cents`, `currency`, `reason`, `effective_at`, `created_by`.
+**`price_history`** — `artwork_id`, `price_minor`, `currency`, `reason`, `effective_at`, `created_by`.
 
 **`slug_redirects`** — `entity_type`, `old_slug`, `new_slug`, `created_at`.
 
@@ -181,7 +197,7 @@ erDiagram
 | `partner_id` | text FK | prêt, vente, atelier externe |
 | `responsible_user_id` | text FK | |
 | `reason` | text | |
-| `expected_return_at` | timestamptz | pour les sorties |
+| `expected_return_at` | timestamptz | pour les sorties ; instantané, la référence reste `loans` |
 | `correction_of_id` | text FK | auto-référence |
 | `notes` | text | |
 | `created_at` | timestamptz | |
@@ -190,7 +206,9 @@ Types : `entry`, `loan_out`, `loan_return`, `transfer`, `workshop_out`, `worksho
 
 **`condition_reports`** — `artwork_id`, `movement_id` (nullable), `inspected_at`, `inspector`, `overall_state`, `notes` ; photos et pièces jointes via `document_links`.
 
-**`loans`** — `artwork_id`, `partner_id`, `direction` (`out`, `in`), `starts_at`, `expected_return_at`, `returned_at`, `status` (`planned`, `active`, `returned`, `overdue`, `cancelled`), `insurance_value_cents`, `transport_notes`.
+**`loans`** — `artwork_id`, `partner_id`, `direction` (`out`, `in`), `starts_at`, `expected_return_at`, `returned_at`, `status` (`planned`, `active`, `returned`, `overdue`, `cancelled`), `insurance_value_minor`, `transport_notes`.
+
+> Source de vérité du prêt : la table `loans`. Les mouvements `loan_out` / `loan_return` constatent les déplacements physiques ; `expected_return_at` y est un instantané.
 
 ### 3.6 Documents
 
@@ -199,7 +217,7 @@ Types : `entry`, `loan_out`, `loan_return`, `transfer`, `workshop_out`, `worksho
 | Champ | Type | Notes |
 |---|---|---|
 | `id` | text PK | |
-| `kind` | enum | `certificate`, `invoice`, `contract`, `condition_report`, `press`, `photo`, `catalogue`, `other` |
+| `kind` | enum | `certificate`, `invoice`, `credit_note`, `contract`, `condition_report`, `press`, `photo`, `catalogue`, `other` |
 | `title` | text | |
 | `filename` | text | nom d'origine |
 | `mime_type` | text | liste blanche |
@@ -232,13 +250,15 @@ Types : `entry`, `loan_out`, `loan_return`, `transfer`, `workshop_out`, `worksho
 
 **`exhibition_artists`** — `exhibition_id`, `artist_id`, `role` (`exhibitor`, `invited`, `curator`), `sort_order`.
 
-**`exhibition_artworks`** — `exhibition_id`, `artwork_id`, `price_override_cents`, `insurance_value_cents`, `status` (`selected`, `delivered`, `installed`, `removed`, `returned`), `position_note`, PK composite.
+**`exhibition_artworks`** — `exhibition_id`, `artwork_id`, `price_override_minor`, `insurance_value_minor`, `status` (`selected`, `delivered`, `returned`), `position_note`, PK composite.
+
+> `exhibition_artworks.status` suit la logistique de l'exposition. L'occupation physique réelle est portée exclusivement par `installations` (source unique de vérité pour « où est l'œuvre »).
 
 **`installations`** — `artwork_id`, `location_id`, `exhibition_id` (nullable), `installed_at`, `removed_at`, `installed_by`.
 
 > Contrainte : index partiel unique `(artwork_id) WHERE removed_at IS NULL` → une seule installation active par œuvre.
 
-**`events`** — `exhibition_id`, `type` (`opening`, `talk`, `workshop`, `visit`), `title`, `starts_at`, `ends_at`, `location_id`, `capacity`.
+**`events`** — `exhibition_id`, `type` (`opening`, `talk`, `workshop`, `visit`), `title`, `starts_at`, `ends_at`, `location_id`, `capacity`, `publication_status`, `published_at`.
 
 ### 3.8 Commercial
 
@@ -255,27 +275,49 @@ Types : `entry`, `loan_out`, `loan_return`, `transfer`, `workshop_out`, `worksho
 | `notes_internal` | text | jamais public |
 | `status` | enum | `active`, `archived` |
 
+**`commission_agreements`** — conditions de commission par artiste ou par contrat.
+
+| Champ | Type | Notes |
+|---|---|---|
+| `id` | text PK | |
+| `artist_id` | text FK | |
+| `rate` | numeric(5,4) | 0 à 1 |
+| `basis` | enum | `net` (après remise) ou `gross` |
+| `valid_from`, `valid_to` | date | période de validité |
+| `contract_document_id` | text FK | contrat éventuel |
+| `notes` | text | |
+
+> Le taux effectivement appliqué est **figé** dans `sales.commission_rate` au moment de la confirmation, avec référence à l'accord (`commission_agreement_id`).
+
 **`inquiries`** — `artwork_id`, `partner_id` (nullable), `contact_name`, `contact_email`, `message`, `status` (`new`, `contacted`, `closed`), `source` (`portal`, `qr`, `manual`).
 
-**`reservations`** — `artwork_id`, `partner_id`, `status` (`pending`, `confirmed`, `expired`, `cancelled`, `converted`), `reserved_at`, `expires_at`, `deposit_cents`, `notes`.
+**`reservations`** — `artwork_id`, `partner_id`, `status` (`pending`, `confirmed`, `expired`, `cancelled`, `converted`), `reserved_at`, `expires_at`, `deposit_minor`, `notes`.
 
 > Index partiel unique : une seule réservation active par œuvre.
+> L'acompte de réservation est une information commerciale ; il ne devient une écriture comptable qu'à la conversion en vente.
 
-**`sales`** — `artwork_id`, `partner_id`, `exhibition_id` (nullable), `status` (`draft`, `confirmed`, `cancelled`), `sold_at`, `price_cents`, `discount_cents`, `commission_rate`, `commission_cents`, `currency`, `notes`, `version`.
+**`sales`** — `artwork_id`, `partner_id`, `exhibition_id` (nullable), `status` (`draft`, `confirmed`, `cancelled`), `sold_at`, `price_minor`, `discount_minor`, `net_minor` (**généré** = prix − remise), `commission_rate`, `commission_minor`, `commission_agreement_id`, `currency`, `notes`, `version`.
 
 > Index partiel unique : une seule vente non annulée par œuvre.
+> La commission est calculée sur `net_minor` (ou sur le brut si l'accord le prévoit) et ne peut excéder la base.
 
-**`invoices`** — `number` unique, `sale_id`, `partner_id`, `status` (`draft`, `issued`, `partially_paid`, `paid`, `void`), `issued_at`, `due_at`, `currency`, `total_cents`, `legal_mentions`, `pdf_document_id`.
+**`invoices`** — `number` unique, `sale_id`, `partner_id`, `status` (`draft`, `issued`, `partially_paid`, `paid`, `void`), `issued_at`, `due_at`, `currency`, `subtotal_minor`, `tax_rate`, `tax_minor`, `tax_label`, `total_minor`, `legal_mentions`, `pdf_document_id`.
 
-**`invoice_lines`** — `invoice_id`, `label`, `quantity`, `unit_price_cents`, `total_cents`, `sort_order`.
+> `total_minor = subtotal_minor + tax_minor` (contrainte de table). La fiscalité est optionnelle et configurable.
 
-**`payments`** — `invoice_id`, `amount_cents`, `currency`, `method`, `paid_at`, `reference`, `recorded_by`.
+**`invoice_lines`** — `invoice_id`, `label`, `quantity`, `unit_price_minor`, `total_minor`, `sort_order`.
 
-**`commission_entries`** — `sale_id`, `artist_id`, `rate`, `amount_cents`, `status` (`due`, `paid`), `paid_at`.
+> `total_minor = quantity × unit_price_minor` (contrainte de table).
+
+**`credit_notes`** — avoirs append-only : `number`, `invoice_id`, `issued_at`, `amount_minor`, `currency`, `reason`, `pdf_document_id`.
+
+**`payments`** — `invoice_id`, `amount_minor`, `currency`, `method`, `paid_at`, `reference`, `recorded_by`.
+
+**`commission_entries`** — `sale_id`, `artist_id`, `rate`, `base_minor`, `amount_minor`, `status` (`due`, `paid`), `paid_at`.
 
 ### 3.9 Visiteurs
 
-**`guests`** — `display_name`, `email`, `phone`, `organization`, `tags`, `notes`.
+**`guests`** — `partner_id` (lien facultatif vers une fiche partenaire), `display_name`, `email`, `phone`, `organization`, `tags`, `notes`.
 
 **`invitations`** — `event_id`, `guest_id`, `status` (`invited`, `accepted`, `declined`, `maybe`, `attended`), `plus_ones`, `sent_at`, `checked_in_at`.
 
@@ -289,7 +331,7 @@ Types : `entry`, `loan_out`, `loan_return`, `transfer`, `workshop_out`, `worksho
 | `rating` | int | 1–5, nullable |
 | `favorite_artwork_id` | text FK | nullable |
 | `exhibition_id` | text FK | nullable |
-| `status` | enum | `pending`, `approved`, `rejected` |
+| `status` | enum | `pending`, `approved`, `rejected`, `removed` |
 | `moderated_by`, `moderated_at` | | |
 | `ip_hash` | text | pseudonymisé, anti-spam |
 | `created_at` | timestamptz | |
@@ -303,9 +345,29 @@ Types : `entry`, `loan_out`, `loan_return`, `transfer`, `workshop_out`, `worksho
 ### 3.11 Paramétrage
 
 **`settings`** — `key` PK, `value` jsonb, `updated_at`, `updated_by`.
-Clés prévues : `gallery.name`, `gallery.address`, `gallery.legal_mentions`, `currency.default`, `timezone`, `inventory.prefix`, `publication.enabled`.
 
-**`counters`** — `scope` (`inventory`, `invoice`), `year`, `last_value`, PK `(scope, year)` ; incrément transactionnel avec `SELECT … FOR UPDATE`.
+| Clé | Valeur par défaut | Note |
+|---|---|---|
+| `gallery.name` | `Houkami Guyzagn` | Nom public, pas une identité légale |
+| `gallery.country` | `CI` | Côte d'Ivoire |
+| `gallery.legal_name` | `""` | **À compléter** avant facturation |
+| `gallery.tax_id` | `""` | **À compléter** avant facturation |
+| `gallery.address` | `""` | **À compléter** |
+| `gallery.legal_mentions` | `""` | **À compléter** |
+| `currency.default` | `XOF` | |
+| `currency.exponent` | `0` | XOF sans subdivision |
+| `timezone` | `Africa/Abidjan` | |
+| `tax.enabled` | `false` | Aucune fiscalité présumée |
+| `tax.rate` | `0` | |
+| `tax.label` | `""` | |
+| `inventory.prefix` | `HG` | |
+| `invoice.prefix` | `FA` | |
+| `credit_note.prefix` | `AV` | |
+| `publication.enabled` | `false` | |
+| `publication.dual_control` | `false` | |
+| `sales.discount_threshold` | `0` | Seuil de validation direction |
+
+**`counters`** — `scope` (`inventory`, `invoice`, `credit_note`), `year`, `last_value`, PK `(scope, year)` ; incrément transactionnel atomique.
 
 ## 4. Index principaux
 
@@ -319,20 +381,27 @@ Clés prévues : `gallery.name`, `gallery.address`, `gallery.legal_mentions`, `c
 | `reservations` | unique partiel `(artwork_id) WHERE status IN ('pending','confirmed')` | Pas de double réservation |
 | `sales` | unique partiel `(artwork_id) WHERE status <> 'cancelled'` | Pas de double vente |
 | `invoices` | `(number)` unique, `(partner_id)` | Recherche |
+| `credit_notes` | `(invoice_id, issued_at DESC)` | Historique des avoirs |
+| `commission_agreements` | `(artist_id, valid_from DESC)` | Accord applicable |
 | `guestbook_entries` | `(status, created_at DESC)` | Modération |
 | `audit_log` | `(entity_type, entity_id, created_at DESC)` | Historique |
 
 ## 5. Invariants garantis en base
 
-1. `inventory_number` et `slug` uniques ; formats vérifiés par `CHECK`.
+1. `inventory_number`, `slug`, `number` (facture/avoir) uniques ; formats vérifiés par `CHECK`.
 2. `ends_on >= starts_on` pour les expositions.
-3. `price_cents >= 0`, `discount_cents <= price_cents`.
-4. Un mouvement ne peut être mis à jour ou supprimé (trigger `BEFORE UPDATE OR DELETE` → exception).
-5. `audit_log` idem.
-6. Une seule installation active par œuvre (index partiel).
-7. Une seule réservation active et une seule vente active par œuvre (index partiels).
-8. `invoice.number` immuable après passage en `issued` (trigger).
-9. Toute ligne de facture appartient à une facture en `draft` pour être modifiable.
+3. `price_minor >= 0`, `discount_minor <= price_minor`, `commission_minor <= net_minor`.
+4. `net_minor` est généré : aucune valeur incohérente ne peut être saisie.
+5. `total_minor = subtotal_minor + tax_minor` pour les factures.
+6. `total_minor = quantity × unit_price_minor` pour les lignes de facture.
+7. Un mouvement ne peut être mis à jour ou supprimé (trigger `BEFORE UPDATE OR DELETE` → exception).
+8. `audit_log` et `credit_notes` sont append-only.
+9. Une seule installation active par œuvre (index partiel).
+10. Une seule réservation active et une seule vente active par œuvre (index partiels).
+11. `invoice.number`, les montants, la fiscalité, les mentions légales et l'échéance sont immuables après passage en `issued`.
+12. Les lignes de facture ne sont modifiables que tant que la facture est en `draft`.
+13. La suppression d'une facture émise est interdite.
+14. `commission_entries.amount_minor <= base_minor`.
 
 ## 6. Dérivations
 
@@ -340,16 +409,26 @@ Clés prévues : `gallery.name`, `gallery.address`, `gallery.legal_mentions`, `c
 |---|---|---|
 | `artworks.current_location_id` | dernier mouvement `to_location_id` | trigger après insertion de mouvement |
 | `artworks.commercial_status` | mouvements + réservations + ventes | service métier transactionnel |
+| `sales.net_minor` | `price_minor − discount_minor` | colonne générée |
+| `invoices.total_minor` | `subtotal_minor + tax_minor` | contrainte + service |
 | `invoices.status` | somme des paiements vs total | recalcul après paiement |
 | `loans.status` | dates + mouvements de retour | tâche planifiée quotidienne |
 | `pub.*` | entités validées | worker outbox |
 
-## 7. Reprise de données (à préciser — Q-003/Q-004)
+## 7. Volumes et reprise de données
 
-Procédure prévue :
+### 7.1 Volumes
 
-1. Modèles CSV versionnés (`import/artists.csv`, `import/artworks.csv`, `import/locations.csv`).
-2. Validation ligne par ligne avec rapport d'erreurs (aucun import partiel silencieux).
-3. Import en transaction, génération des numéros d'inventaire manquants.
-4. Rapport de rapprochement (lignes lues / créées / rejetées).
-5. Import des médias avec calcul SHA-256 et détection des doublons.
+**Aucun volume n'est présumé.** Le dimensionnement (nombre d'œuvres, d'artistes, de médias) sera établi à partir de l'inventaire initial réel (Q-003). Les tests de charge de la Phase 1 seront calibrés sur ces mesures, pas sur des chiffres inventés.
+
+### 7.2 Inventaire initial et import progressif
+
+1. **Recensement physique** : liste des œuvres présentes, localisations, états, photos.
+2. **Gabarits CSV versionnés** : `import/artists.csv`, `import/artworks.csv`, `import/locations.csv`, `import/partners.csv`.
+3. **Validation ligne par ligne** : rapport d'erreurs, aucun import partiel silencieux.
+4. **Import par lots** : lots de taille configurable, exécution transactionnelle par lot, reprise possible après incident.
+5. **Rapprochement** : rapport lignes lues / créées / rejetées / doublons probables.
+6. **Médias** : import avec calcul SHA-256, détection des doublons, vérification de l'intégrité.
+7. **Contrôle final** : échantillon vérifié physiquement, puis validation par la direction.
+
+L'import progressif est la règle : aucune reprise massive unique, aucune donnée fictive de remplissage.

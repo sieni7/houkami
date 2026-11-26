@@ -114,10 +114,11 @@ sequenceDiagram
 ```
 
 **Règles**
-- Prix saisi en unités entières ; remise ≤ prix ; commission calculée sur le prix net.
-- La facture est émise dans la même transaction que la vente : pas de vente sans facture.
+- Prix saisi en unités entières (XOF, exposant 0) ; remise ≤ prix ; la commission suit l'accord applicable (base `net` ou `gross`, taux, période) et ne peut excéder sa base.
+- Le taux et l'accord de commission sont **figés** dans la vente à la confirmation.
+- La facture est émise dans la même transaction que la vente : pas de vente sans facture. **Prérequis** : les champs légaux de la galerie (`gallery.legal_name`, `gallery.tax_id`, `gallery.address`) doivent être renseignés (Q-002) ; sinon l'émission est bloquée.
 - Numérotation séquentielle par année, sans trou, verrouillée (`SELECT … FOR UPDATE`).
-- Une facture émise est immuable ; correction = avoir (`void` + nouvelle facture).
+- Une facture émise est immuable ; la correction se fait par un **avoir** numéroté (`AV-AAAA-NNNN`), la facture d'origine restant inchangée.
 - Une vente confirmée ne peut être annulée que par la direction, avec motif.
 - Le solde et le statut de la facture sont recalculés après chaque paiement.
 
@@ -275,3 +276,5 @@ stateDiagram-v2
 | INV-08 | Toute vente a une facture | Contrainte applicative transactionnelle |
 | INV-09 | Toute publication est validée | Contrainte applicative + audit |
 | INV-10 | Aucune donnée interne dans la projection | Allowlist + tests automatisés |
+| INV-11 | La commission ne peut excéder sa base | Contrainte SQL (`commission_minor <= net_minor`, `amount_minor <= base_minor`) |
+| INV-12 | Les avoirs sont append-only | Trigger `BEFORE UPDATE OR DELETE` |

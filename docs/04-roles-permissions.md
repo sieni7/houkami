@@ -6,7 +6,7 @@
 2. **Séparation des tâches** : celui qui saisit une vente ne peut pas la valider au-delà du seuil ; celui qui propose une publication ne la valide pas seul.
 3. **Traçabilité** : toute action sensible est attribuée nominativement.
 4. **Cumul autorisé** : un utilisateur peut porter plusieurs rôles (ex. Direction + Commercial dans une petite structure).
-5. **Aucun rôle « super-utilisateur » implicite** : l'administrateur gère le système, pas les contenus métier.
+5. **Aucun rôle « super-utilisateur » implicite** : l'administrateur gère le système, pas les contenus métier. Son accès aux données métier est en lecture seule, limité dans le temps, audité, et exclut les données financières.
 
 ## 2. Rôles
 
@@ -36,9 +36,9 @@
 | Œuvres — consulter | L | L | L | L | L | L | L |
 | Œuvres — créer/modifier | — | M | C/M | C/M | — | — | — |
 | Œuvres — retirer | — | R | — | — | — | — | — |
-| Prix — consulter | L | L | L | — | L | — | — |
+| Prix — consulter | — | L | L | — | L | — | — |
 | Prix — modifier | — | M | — | — | M | — | — |
-| Valeur assurée — consulter | L | L | L | L | — | — | — |
+| Valeur assurée — consulter | — | L | L | L | — | — | — |
 | Valeur assurée — modifier | — | M | — | M | — | — | — |
 | Localisations — gérer | M | L | L | M | — | — | — |
 
@@ -82,9 +82,12 @@
 | Ventes — valider (remise > seuil) | — | V | — | — | — | — | — |
 | Ventes — annuler | — | R | — | — | — | — | — |
 | Factures — émettre | — | — | — | — | C | — | — |
-| Factures — avoir / annuler | — | V | — | — | — | — | — |
+| Avoirs — émettre | — | C/V | — | — | C | — | — |
+| Factures — annuler | — | V | — | — | — | — | — |
 | Paiements — enregistrer | — | — | — | — | C | — | — |
 | Commissions — consulter | — | L | L | — | L | — | — |
+| Accords de commission — consulter | — | L | L | — | L | — | — |
+| Accords de commission — gérer | — | M | C/M | — | — | — | — |
 | Rapports financiers | — | L | — | — | L | — | — |
 
 ### 4.5 Visiteurs, événements, publication
@@ -105,6 +108,7 @@
 |---|---|---|---|---|---|---|---|
 | Utilisateurs et rôles | C/M | L | — | — | — | — | — |
 | Paramètres système | C/M | L | — | — | — | — | — |
+| Fiscalité — paramétrer | — | M | — | — | — | — | — |
 | Sauvegardes — lancer | C | — | — | — | — | — | — |
 | Sauvegardes — restaurer | C/V | V | — | — | — | — | — |
 | Journal d'audit | L | L | — | — | — | — | — |
@@ -124,6 +128,8 @@
 | RP-07 | L'administrateur ne peut pas modifier le journal d'audit ni les mouvements. |
 | RP-08 | Les exports contenant des données personnelles sont audités. |
 | RP-09 | Toute élévation de privilège est journalisée. |
+| RP-10 | L'accès de support de l'administrateur aux données métier est en lecture seule, limité dans le temps et audité ; il exclut prix, commissions, notes internes et rapports financiers. |
+| RP-11 | Toute création ou modification d'un accord de commission est auditée et validée par la direction. |
 
 ## 6. Politique d'authentification
 
