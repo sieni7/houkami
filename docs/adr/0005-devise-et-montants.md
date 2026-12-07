@@ -12,20 +12,20 @@ Par ailleurs, les commissions artistes ne sont pas uniformes : elles dépendent 
 ## Décision
 
 1. **Devise par défaut : `XOF`**, avec `currency.exponent = 0` dans les paramètres.
-2. **Stockage en unités minimales** : colonnes `bigint` suffixées `_minor` (ex. `price_minor`), accompagnées d'un code `char(3)`.
+2. **Stockage en unités minimales** : colonnes `bigint` suffixées `_xof` (ex. `price_xof`), accompagnées d'un code `char(3)`.
 3. **Aucune subdivision** : un montant `100 000` en base signifie `100 000 XOF`, jamais `1 000,00 XOF`.
 4. **Aucun flottant** pour les montants ; calculs en entiers, arrondis explicites si nécessaire.
 5. **Commissions paramétrables** par artiste ou par contrat (`commission_agreements` : taux, base `net`/`gross`, période, document), figées dans la vente à la confirmation.
-6. **Fiscalité non présumée** : `tax.enabled = false`, `tax.rate = 0`, `tax.label = ""` par défaut. Les factures portent `subtotal_minor`, `tax_rate`, `tax_minor`, `tax_label`, `total_minor`.
+6. **Fiscalité non présumée** : `tax.enabled = false`, `tax.rate = 0`, `tax.label = ""` par défaut. Les factures portent `subtotal_xof`, `tax_rate`, `tax_xof`, `tax_label`, `total_xof`.
 7. **Fuseau** : `Africa/Abidjan` (UTC+0) pour l'affichage ; stockage en `timestamptz` UTC.
 
 ## Règles
 
-- Le suffixe `_minor` remplace `_cents` partout pour éviter l'ambiguïté.
-- `sales.net_minor` est une colonne **générée** (`price_minor − discount_minor`).
-- `commission_minor <= net_minor` et `commission_entries.amount_minor <= base_minor`.
-- `invoices.total_minor = subtotal_minor + tax_minor` (contrainte de table).
-- `invoice_lines.total_minor = quantity × unit_price_minor` (contrainte de table).
+- Le suffixe `_xof` remplace `_cents` partout pour éviter l'ambiguïté.
+- `sales.net_xof` est une colonne **générée** (`price_xof − discount_xof`).
+- `commission_xof <= net_xof` et `commission_entries.amount_xof <= base_xof`.
+- `invoices.total_xof = subtotal_xof + tax_xof` (contrainte de table).
+- `invoice_lines.total_xof = quantity × unit_price_xof` (contrainte de table).
 - Aucune règle fiscale ivoirienne n'est codée en dur avant confirmation (Q-011).
 
 ## Conséquences

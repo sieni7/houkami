@@ -54,13 +54,13 @@ Chaque test est un script SQL exécuté sur une base jetable. Un invariant est v
 | C-03 | Format facture / avoir | `number = '2026-1'` | Rejet |
 | C-04 | Slug unique | Deux artistes avec le même slug | Rejet |
 | C-05 | Dates d'exposition cohérentes | `ends_on < starts_on` | Rejet |
-| C-06 | Montants positifs | `price_minor < 0` | Rejet |
-| C-07 | Remise bornée | `discount_minor > price_minor` | Rejet |
-| C-08 | Net généré | Insertion directe de `net_minor` | Rejet (colonne générée) |
-| C-09 | Commission bornée (vente) | `commission_minor > net_minor` | Rejet |
-| C-10 | Commission bornée (entrée) | `amount_minor > base_minor` | Rejet |
-| C-11 | Total de facture | `total_minor ≠ subtotal_minor + tax_minor` | Rejet |
-| C-12 | Total de ligne | `total_minor ≠ quantity × unit_price_minor` | Rejet |
+| C-06 | Montants positifs | `price_xof < 0` | Rejet |
+| C-07 | Remise bornée | `discount_xof > price_xof` | Rejet |
+| C-08 | Net généré | Insertion directe de `net_xof` | Rejet (colonne générée) |
+| C-09 | Commission bornée (vente) | `commission_xof > net_xof` | Rejet |
+| C-10 | Commission bornée (entrée) | `amount_xof > base_xof` | Rejet |
+| C-11 | Total de facture | `total_xof ≠ subtotal_xof + tax_xof` | Rejet |
+| C-12 | Total de ligne | `total_xof ≠ quantity × unit_price_xof` | Rejet |
 | C-13 | Double vente | Deux ventes actives sur la même œuvre | Rejet |
 | C-14 | Double réservation | Deux réservations actives sur la même œuvre | Rejet |
 | C-15 | Double installation | Deux installations actives sur la même œuvre | Rejet |
@@ -167,5 +167,13 @@ La Phase 1 est déclarée terminée lorsque :
 | B-3 | Volume réel inconnu (Q-003) | Dimensionnement non calibré | Inventaire initial (D-017) |
 | B-4 | Régime fiscal non confirmé (Q-011) | Factures non conformes | Validation comptable avant activation |
 | B-5 | Cadre de protection des données à confirmer (Q-012) | Non-conformité ARTCI | Revue juridique avant Phase 3 |
+
+
+### C-26 | Vente œuvre prêtée bloquée | EXISTS loan(status IN ("planned","active","overdue")) FOR artwork_id | Rejet
+### C-27 | Vente œuvre disponible après retour | NULL loan status FOR artwork_id | Accepté
+### C-28 | Transaction concurrente vente œuvre prêtée | Non modifiable par race condition | Rejet
+
+
+### C-29 | Accompte sans modification du total | Paiement de 200 000 XOF sur facture de 500 000 XOF | total_xof conservé à 500 000
 
 > **Aucun de ces points n'empêche la revue documentaire ni le push du corpus.** Ils bloquent en revanche le démarrage du sprint S1 (B-1) et l'émission de factures réelles (B-2, B-4).

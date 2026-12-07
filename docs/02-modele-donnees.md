@@ -10,7 +10,7 @@
 | Dates | `timestamptz` en UTC ; affichage `Africa/Abidjan` (UTC+0) |
 | Montants | `bigint` en **unités minimales de la devise** + code `char(3)` ; jamais de `float` |
 | Devise | `XOF` par défaut, **exposant 0** (1 XOF = 1 unité, pas de centime) ; paramètre `currency.exponent` |
-| Nommage monétaire | Suffixe `_minor` (ex. `price_minor`) pour éviter toute ambiguïté avec les « centimes » |
+| Nommage monétaire | Suffixe `_xof` (ex. `price_xof`) pour éviter toute ambiguïté avec les « centimes » |
 | Suppression | Logique uniquement (`status`, `withdrawn_at`, `deleted_at`) |
 | Audit | Colonnes `created_at`, `created_by`, `updated_at`, `updated_by` sur les entités modifiables |
 | Journal | `artwork_movements`, `audit_log` et `credit_notes` **append-only** (trigger de protection) |
@@ -22,7 +22,7 @@
 - La devise par défaut est **XOF** (franc CFA), sans subdivision : `currency.exponent = 0`.
 - Un montant `100 000` en base signifie **100 000 XOF**, jamais 1 000,00 XOF.
 - La fiscalité n'est **pas présumée** : `tax.enabled = false`, `tax.rate = 0`, `tax.label = ""` par défaut.
-- Les factures portent `subtotal_minor`, `tax_rate`, `tax_minor`, `tax_label` et `total_minor` ; le taux est figé à l'émission.
+- Les factures portent `subtotal_xof`, `tax_rate`, `tax_xof`, `tax_label` et `total_xof` ; le taux est figé à l'émission.
 - Aucune règle fiscale ivoirienne n'est codée en dur : le régime applicable reste à confirmer (Q-011).
 
 ## 2. Vue d'ensemble
@@ -139,7 +139,7 @@ erDiagram
 | `social_links` | jsonb | |
 | `representation_status` | enum | `represented`, `guest`, `former` |
 | `status` | enum | `active`, `archived` |
-| `publication_status` | enum | `internal`, `publishable`, `public`, `unpublished` |
+| `publication_status` | enum | `unpublished`, `draft`, `published`, `archived` |
 | `published_at` | timestamptz | |
 
 **`artist_cv_entries`** — `artist_id`, `kind` (`education`, `residency`, `award`, `exhibition`), `year`, `title`, `institution`, `location`, `sort_order`.
@@ -164,21 +164,21 @@ erDiagram
 | `category` | text | peinture, sculpture, photographie… |
 | `description_internal` | text | jamais public |
 | `description_public` | text | |
-| `price_minor` | bigint | ≥ 0, en unités minimales |
+| `price_xof` | bigint | ≥ 0, en unités minimales |
 | `currency` | char(3) | `XOF` par défaut |
 | `price_visible_public` | boolean | autorise l'affichage du prix |
 | `commercial_status` | enum | `not_for_sale`, `available`, `reserved`, `sold`, `withdrawn` |
-| `insured_value_minor` | bigint | |
+| `insured_value_xof` | bigint | |
 | `condition_state` | enum | `good`, `fair`, `poor`, `critical`, `unknown` |
 | `current_location_id` | text FK | **dérivé**, maintenu par trigger/service |
-| `publication_status` | enum | `internal`, `publishable`, `public`, `unpublished` |
+| `publication_status` | enum | `unpublished`, `draft`, `published`, `archived` |
 | `published_at` | timestamptz | |
 | `withdrawn_at` | timestamptz | |
 | `version` | int | verrouillage optimiste |
 
 **`artwork_media`** — `artwork_id`, `document_id`, `role` (`general`, `detail`, `signature`, `frame`, `condition`), `caption`, `sort_order`, `is_public`.
 
-**`price_history`** — `artwork_id`, `price_minor`, `currency`, `reason`, `effective_at`, `created_by`.
+**`price_history`** — `artwork_id`, `price_xof`, `currency`, `reason`, `effective_at`, `created_by`.
 
 **`slug_redirects`** — `entity_type`, `old_slug`, `new_slug`, `created_at`.
 
@@ -206,7 +206,7 @@ Types : `entry`, `loan_out`, `loan_return`, `transfer`, `workshop_out`, `worksho
 
 **`condition_reports`** — `artwork_id`, `movement_id` (nullable), `inspected_at`, `inspector`, `overall_state`, `notes` ; photos et pièces jointes via `document_links`.
 
-**`loans`** — `artwork_id`, `partner_id`, `direction` (`out`, `in`), `starts_at`, `expected_return_at`, `returned_at`, `status` (`planned`, `active`, `returned`, `overdue`, `cancelled`), `insurance_value_minor`, `transport_notes`.
+**`loans`** — `artwork_id`, `partner_id`, `direction` (`out`, `in`), `starts_at`, `expected_return_at`, `returned_at`, `status` (`planned`, `active`, `returned`, `overdue`, `cancelled`), `insurance_value_xof`, `transport_notes`.
 
 > Source de vérité du prêt : la table `loans`. Les mouvements `loan_out` / `loan_return` constatent les déplacements physiques ; `expected_return_at` y est un instantané.
 
@@ -245,12 +245,12 @@ Types : `entry`, `loan_out`, `loan_return`, `transfer`, `workshop_out`, `worksho
 | `curator` | text | |
 | `summary_short`, `summary_long` | text | |
 | `poster_document_id` | text FK | |
-| `publication_status` | enum | |
+| `publication_status` | enum | `unpublished`, `draft`, `published`, `archived` |
 | `version` | int | |
 
 **`exhibition_artists`** — `exhibition_id`, `artist_id`, `role` (`exhibitor`, `invited`, `curator`), `sort_order`.
 
-**`exhibition_artworks`** — `exhibition_id`, `artwork_id`, `price_override_minor`, `insurance_value_minor`, `status` (`selected`, `delivered`, `returned`), `position_note`, PK composite.
+**`exhibition_artworks`** — `exhibition_id`, `artwork_id`, `price_override_xof`, `insurance_value_xof`, `status` (`selected`, `delivered`, `returned`), `position_note`, PK composite.
 
 > `exhibition_artworks.status` suit la logistique de l'exposition. L'occupation physique réelle est portée exclusivement par `installations` (source unique de vérité pour « où est l'œuvre »).
 
@@ -258,7 +258,7 @@ Types : `entry`, `loan_out`, `loan_return`, `transfer`, `workshop_out`, `worksho
 
 > Contrainte : index partiel unique `(artwork_id) WHERE removed_at IS NULL` → une seule installation active par œuvre.
 
-**`events`** — `exhibition_id`, `type` (`opening`, `talk`, `workshop`, `visit`), `title`, `starts_at`, `ends_at`, `location_id`, `capacity`, `publication_status`, `published_at`.
+**`events`** — `exhibition_id`, `type` (`opening`, `talk`, `workshop`, `visit`), `title`, `starts_at`, `ends_at`, `location_id`, `capacity`, `publication_status` (`unpublished`, `draft`, `published`, `archived`), `published_at`.
 
 ### 3.8 Commercial
 
@@ -291,29 +291,29 @@ Types : `entry`, `loan_out`, `loan_return`, `transfer`, `workshop_out`, `worksho
 
 **`inquiries`** — `artwork_id`, `partner_id` (nullable), `contact_name`, `contact_email`, `message`, `status` (`new`, `contacted`, `closed`), `source` (`portal`, `qr`, `manual`).
 
-**`reservations`** — `artwork_id`, `partner_id`, `status` (`pending`, `confirmed`, `expired`, `cancelled`, `converted`), `reserved_at`, `expires_at`, `deposit_minor`, `notes`.
+**`reservations`** — `artwork_id`, `partner_id`, `status` (`pending`, `confirmed`, `expired`, `cancelled`, `converted`), `reserved_at`, `expires_at`, `deposit_xof`, `notes`.
 
 > Index partiel unique : une seule réservation active par œuvre.
 > L'acompte de réservation est une information commerciale ; il ne devient une écriture comptable qu'à la conversion en vente.
 
-**`sales`** — `artwork_id`, `partner_id`, `exhibition_id` (nullable), `status` (`draft`, `confirmed`, `cancelled`), `sold_at`, `price_minor`, `discount_minor`, `net_minor` (**généré** = prix − remise), `commission_rate`, `commission_minor`, `commission_agreement_id`, `currency`, `notes`, `version`.
+**`sales`** — `artwork_id`, `partner_id`, `exhibition_id` (nullable), `status` (`draft`, `confirmed`, `cancelled`), `sold_at`, `price_xof`, `discount_xof`, `net_xof` (**généré** = prix − remise), `commission_rate`, `commission_xof`, `commission_agreement_id`, `currency`, `notes`, `version`.
 
 > Index partiel unique : une seule vente non annulée par œuvre.
-> La commission est calculée sur `net_minor` (ou sur le brut si l'accord le prévoit) et ne peut excéder la base.
+> La commission est calculée sur `net_xof` (ou sur le brut si l'accord le prévoit) et ne peut excéder la base.
 
-**`invoices`** — `number` unique, `sale_id`, `partner_id`, `status` (`draft`, `issued`, `partially_paid`, `paid`, `void`), `issued_at`, `due_at`, `currency`, `subtotal_minor`, `tax_rate`, `tax_minor`, `tax_label`, `total_minor`, `legal_mentions`, `pdf_document_id`.
+**`invoices`** — `number` unique, `sale_id`, `partner_id`, `status` (`draft`, `issued`, `partially_paid`, `paid`, `void`), `issued_at`, `due_at`, `currency`, `subtotal_xof`, `tax_rate`, `tax_xof`, `tax_label`, `total_xof`, `legal_mentions`, `pdf_document_id`.
 
-> `total_minor = subtotal_minor + tax_minor` (contrainte de table). La fiscalité est optionnelle et configurable.
+> `total_xof = subtotal_xof + tax_xof` (contrainte de table). La fiscalité est optionnelle et configurable.
 
-**`invoice_lines`** — `invoice_id`, `label`, `quantity`, `unit_price_minor`, `total_minor`, `sort_order`.
+**`invoice_lines`** — `invoice_id`, `label`, `quantity`, `unit_price_xof`, `total_xof`, `sort_order`.
 
-> `total_minor = quantity × unit_price_minor` (contrainte de table).
+> `total_xof = quantity × unit_price_xof` (contrainte de table).
 
-**`credit_notes`** — avoirs append-only : `number`, `invoice_id`, `issued_at`, `amount_minor`, `currency`, `reason`, `pdf_document_id`.
+**`credit_notes`** — avoirs append-only : `number`, `invoice_id`, `issued_at`, `amount_xof`, `currency`, `reason`, `pdf_document_id`.
 
-**`payments`** — `invoice_id`, `amount_minor`, `currency`, `method`, `paid_at`, `reference`, `recorded_by`.
+**`payments`** — `invoice_id`, `amount_xof`, `currency`, `method`, `paid_at`, `reference`, `recorded_by`.
 
-**`commission_entries`** — `sale_id`, `artist_id`, `rate`, `base_minor`, `amount_minor`, `status` (`due`, `paid`), `paid_at`.
+**`commission_entries`** — `sale_id`, `artist_id`, `rate`, `base_xof`, `amount_xof`, `status` (`due`, `paid`), `paid_at`.
 
 ### 3.9 Visiteurs
 
@@ -390,10 +390,10 @@ Types : `entry`, `loan_out`, `loan_return`, `transfer`, `workshop_out`, `worksho
 
 1. `inventory_number`, `slug`, `number` (facture/avoir) uniques ; formats vérifiés par `CHECK`.
 2. `ends_on >= starts_on` pour les expositions.
-3. `price_minor >= 0`, `discount_minor <= price_minor`, `commission_minor <= net_minor`.
-4. `net_minor` est généré : aucune valeur incohérente ne peut être saisie.
-5. `total_minor = subtotal_minor + tax_minor` pour les factures.
-6. `total_minor = quantity × unit_price_minor` pour les lignes de facture.
+3. `price_xof >= 0`, `discount_xof <= price_xof`, `commission_xof <= net_xof`.
+4. `net_xof` est généré : aucune valeur incohérente ne peut être saisie.
+5. `total_xof = subtotal_xof + tax_xof` pour les factures.
+6. `total_xof = quantity × unit_price_xof` pour les lignes de facture.
 7. Un mouvement ne peut être mis à jour ou supprimé (trigger `BEFORE UPDATE OR DELETE` → exception).
 8. `audit_log` et `credit_notes` sont append-only.
 9. Une seule installation active par œuvre (index partiel).
@@ -401,7 +401,7 @@ Types : `entry`, `loan_out`, `loan_return`, `transfer`, `workshop_out`, `worksho
 11. `invoice.number`, les montants, la fiscalité, les mentions légales et l'échéance sont immuables après passage en `issued`.
 12. Les lignes de facture ne sont modifiables que tant que la facture est en `draft`.
 13. La suppression d'une facture émise est interdite.
-14. `commission_entries.amount_minor <= base_minor`.
+14. `commission_entries.amount_xof <= base_xof`.
 
 ## 6. Dérivations
 
@@ -409,8 +409,8 @@ Types : `entry`, `loan_out`, `loan_return`, `transfer`, `workshop_out`, `worksho
 |---|---|---|
 | `artworks.current_location_id` | dernier mouvement `to_location_id` | trigger après insertion de mouvement |
 | `artworks.commercial_status` | mouvements + réservations + ventes | service métier transactionnel |
-| `sales.net_minor` | `price_minor − discount_minor` | colonne générée |
-| `invoices.total_minor` | `subtotal_minor + tax_minor` | contrainte + service |
+| `sales.net_xof` | `price_xof − discount_xof` | colonne générée |
+| `invoices.total_xof` | `subtotal_xof + tax_xof` | contrainte + service |
 | `invoices.status` | somme des paiements vs total | recalcul après paiement |
 | `loans.status` | dates + mouvements de retour | tâche planifiée quotidienne |
 | `pub.*` | entités validées | worker outbox |

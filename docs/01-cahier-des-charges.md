@@ -173,7 +173,7 @@ Ce document décrit les exigences **fonctionnelles** du système HOUKAMI. Il ser
 
 | Réf. | Exigence | Priorité |
 |---|---|---|
-| F-PUB-01 | Marquer chaque entité `interne`, `publiable` ou `public` | M |
+| F-PUB-01 | Marquer chaque entité `unpublished`, `draft`, `published` ou `archivé` | M |
 | F-PUB-02 | Valider humainement avant publication | M |
 | F-PUB-03 | Publier via une projection séparée, jamais par accès direct à la base interne | M |
 | F-PUB-04 | Retirer une publication à tout moment | M |
@@ -205,7 +205,7 @@ Ce document décrit les exigences **fonctionnelles** du système HOUKAMI. Il ser
 | RG-09 | Les montants sont stockés en unités minimales de la devise (XOF : francs, exposant 0), jamais en flottants. |
 | RG-10 | Les dates sont stockées en UTC et affichées en heure locale de la galerie (`Africa/Abidjan`). |
 | RG-11 | Une donnée interne n'est jamais accessible sans authentification. |
-| RG-12 | La publication externe exige un statut `publiable` **et** une validation humaine. |
+| RG-12 | La publication externe exige un statut `published` **et** une validation humaine. |
 | RG-13 | Les documents internes (contrats, factures) ne sont jamais publics. |
 | RG-14 | Les messages du livre d'or sont invisibles jusqu'à approbation. |
 | RG-15 | Toute action sensible (vente, remise, suppression logique, publication) est auditée. |

@@ -46,7 +46,7 @@ stateDiagram-v2
 ```
 
 **Règles**
-- `vendue` est terminal : aucune réactivation (une annulation de vente crée une écriture compensatoire et remet l'œuvre en `disponible` uniquement par décision de la direction).
+- `vendue` est terminal : aucune réactivation (une annulation exceptionnelle de vente crée une écriture compensatoire, conserve l'historique complet de la vente initiale et remet l'œuvre en `disponible` uniquement par décision de la direction).
 - Une réservation active bloque la vente à un autre client.
 - Le statut commercial ne dépend **pas** de la localisation : une œuvre en prêt peut rester `disponible` mais non livrable.
 
@@ -198,7 +198,7 @@ sequenceDiagram
     participant DB
     participant W as Worker
     participant P as Site public
-    U->>API: Marque « publiable » + demande publication
+    U->>API: Marque `draft` + demande publication
     API->>DB: Vérifie publication_status et champs obligatoires
     API->>DB: INSERT publication_outbox (pending)
     Note over U,API: La Direction valide
@@ -211,7 +211,7 @@ sequenceDiagram
 ```
 
 **Règles**
-- Trois statuts : `internal` (jamais publié), `publishable` (candidat), `public` (publié).
+- Quatre états de publication : `unpublished` (jamais publié), `draft` (brouillon interne), `published` (publié, visible sur site public), `archivé` (historique, conservation uniquement).
 - La projection ne contient **que** : titre, artiste, année, technique, dimensions, description publique, photos publiques, prix si autorisé, exposition courante.
 - Aucun champ interne (prix d'achat, client, notes, documents) ne quitte le LAN.
 - En cas de coupure Internet, les événements restent `pending` et sont rejoués automatiquement.
@@ -276,5 +276,5 @@ stateDiagram-v2
 | INV-08 | Toute vente a une facture | Contrainte applicative transactionnelle |
 | INV-09 | Toute publication est validée | Contrainte applicative + audit |
 | INV-10 | Aucune donnée interne dans la projection | Allowlist + tests automatisés |
-| INV-11 | La commission ne peut excéder sa base | Contrainte SQL (`commission_minor <= net_minor`, `amount_minor <= base_minor`) |
+| INV-11 | La commission ne peut excéder sa base | Contrainte SQL (`commission_xof <= net_xof`, `amount_xof <= base_xof`) |
 | INV-12 | Les avoirs sont append-only | Trigger `BEFORE UPDATE OR DELETE` |

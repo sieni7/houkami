@@ -172,7 +172,7 @@ Base interne ──(allowlist)──► publication_outbox ──(worker)──�
 
 - Le site public ne se connecte **jamais** à la base interne.
 - Le worker construit un payload explicite (liste blanche de champs), jamais un `SELECT *`.
-- Tests automatisés : aucun champ interne (`price_minor` d'achat, `notes_internal`, `partner_id`, documents) ne doit apparaître dans `pub.*`.
+- Tests automatisés : aucun champ interne (`price_xof` d'achat, `notes_internal`, `partner_id`, documents) ne doit apparaître dans `pub.*`.
 - Signature HMAC des envois + clé d'idempotence.
 - File d'attente persistante : une coupure Internet ne perd rien.
 
